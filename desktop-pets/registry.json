@@ -1,0 +1,30 @@
+[
+  {
+    "id": "gecko",
+    "name": "Gecko",
+    "preview": "https://raw.githubusercontent.com/TU_USUARIO/desktop-pets/main/public/pets/gecko/idle.png",
+    "downloadUrl": "https://github.com/TU_USUARIO/desktop-pets/releases/download/pets-v1/gecko.zip",
+    "size": "7.5 MB"
+  },
+  {
+    "id": "capibara",
+    "name": "Capibara",
+    "preview": "https://raw.githubusercontent.com/TU_USUARIO/desktop-pets/main/public/pets/capibara/idle.png",
+    "downloadUrl": "https://github.com/TU_USUARIO/desktop-pets/releases/download/pets-v1/capibara.zip",
+    "size": "7.5 MB"
+  },
+  {
+    "id": "tortuga",
+    "name": "Tortuga",
+    "preview": "https://raw.githubusercontent.com/TU_USUARIO/desktop-pets/main/public/pets/tortuga/idle.png",
+    "downloadUrl": "https://github.com/TU_USUARIO/desktop-pets/releases/download/pets-v1/tortuga.zip",
+    "size": "7.5 MB"
+  },
+  {
+    "id": "gato",
+    "name": "Gato",
+    "preview": "https://raw.githubusercontent.com/TU_USUARIO/desktop-pets/main/public/pets/gato/idle.png",
+    "downloadUrl": "https://github.com/TU_USUARIO/desktop-pets/releases/download/pets-v1/gato.zip",
+    "size": "7.5 MB"
+  }
+]

@@ -1,0 +1,30 @@
+[
+  {
+    "id": "gecko",
+    "name": "Gecko",
+    "preview": "pets/gecko/idle.png",
+    "downloadUrl": "bundled:gecko",
+    "size": "7.5 MB"
+  },
+  {
+    "id": "capibara",
+    "name": "Capibara",
+    "preview": "pets/capibara/idle.png",
+    "downloadUrl": "bundled:capibara",
+    "size": "7.5 MB"
+  },
+  {
+    "id": "tortuga",
+    "name": "Tortuga",
+    "preview": "pets/tortuga/idle.png",
+    "downloadUrl": "bundled:tortuga",
+    "size": "7.5 MB"
+  },
+  {
+    "id": "gato",
+    "name": "Gato",
+    "preview": "pets/gato/idle.png",
+    "downloadUrl": "bundled:gato",
+    "size": "7.5 MB"
+  }
+]

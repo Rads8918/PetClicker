@@ -1,0 +1,44 @@
+# Node / npm
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# Env / secrets
+.env
+.env.*
+
+# OS / editor
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+
+# Vite / React
+dist/
+.vite/
+
+# Electron / electron-builder outputs
+out/
+release/
+build/
+dist-app/
+*.asar
+*.asar.unpacked/
+
+# TypeScript / tooling
+*.tsbuildinfo
+
+# Local caches
+.cache/
+
+# Project-specific (desktop-pets)
+desktop-pets/node_modules/
+desktop-pets/dist/
+desktop-pets/.vite/
+desktop-pets/dist-app/
+desktop-pets/out/
+desktop-pets/release/
+desktop-pets/build/
+

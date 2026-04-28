@@ -1,0 +1,476 @@
+<!DOCTYPE html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <title> </title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        overflow: hidden;
+        width: 100%;
+        height: 100%;
+        background: transparent;
+        user-select: none;
+        -webkit-user-select: none;
+      }
+      canvas {
+        display: block;
+        width: 128px;
+        height: 128px;
+        image-rendering: auto;
+        background: transparent;
+      }
+    </style>
+  </head>
+  <body>
+    <canvas id="pet" width="128" height="128"></canvas>
+    <script>
+      ;(() => {
+        document.title = ' '
+        const canvas = document.getElementById('pet')
+        const ctx = canvas.getContext('2d', { alpha: true })
+        ctx.imageSmoothingEnabled = true
+        ctx.imageSmoothingQuality = 'high'
+
+        let manifest = null
+        const specs = {}
+        const images = {}
+        const layouts = {}
+        let currentAnim = null
+        let currentFrameFloat = 0
+        let lastTs = 0
+        let rafId = null
+        let ticking = false
+        let wakeThenClick = false
+        let sleepRequested = false
+        let inactivityTimer = null
+
+        const INACTIVITY_MS = 5000
+
+        function resolveSheetLayout(nw, nh, frameCount, mfW, mfH) {
+          const mfw = mfW > 0 ? mfW : 64
+          const mfh = mfH > 0 ? mfH : 64
+          const targetAr = mfw / mfh
+          const candidates = []
+
+          const stripFw = Math.floor(nw / frameCount)
+          if (stripFw > 0 && frameCount > 0) {
+            candidates.push({
+              kind: 'strip',
+              cols: frameCount,
+              rows: 1,
+              fw: stripFw,
+              fh: nh,
+            })
+          }
+
+          for (let cols = 1; cols <= frameCount; cols++) {
+            if (frameCount % cols !== 0) continue
+            const rows = frameCount / cols
+            if (nw % cols !== 0 || nh % rows !== 0) continue
+            candidates.push({
+              kind: 'grid',
+              cols,
+              rows,
+              fw: nw / cols,
+              fh: nh / rows,
+            })
+          }
+
+          if (candidates.length === 0) {
+            return {
+              kind: 'strip',
+              cols: frameCount,
+              rows: 1,
+              fw: mfw,
+              fh: mfh,
+            }
+          }
+
+          const hasGrid = candidates.some((c) => c.kind === 'grid')
+          function scoreLayout(c) {
+            const ar = c.fw / c.fh
+            const aspectD = Math.abs(Math.log(ar / targetAr))
+            const sizeD =
+              Math.abs(c.fw - mfw) / mfw + Math.abs(c.fh - mfh) / mfh
+            let penalty = sizeD + aspectD * 0.35
+            if (c.kind === 'strip' && c.fh > mfh * 2.5 && hasGrid) {
+              penalty += 1.5
+            }
+            return penalty
+          }
+
+          function gridTieBreak(a, b) {
+            if (a.kind !== 'grid' || b.kind !== 'grid') return false
+            return a.cols > b.cols
+          }
+
+          let best = candidates[0]
+          let bestScore = scoreLayout(best)
+          for (let i = 1; i < candidates.length; i++) {
+            const c = candidates[i]
+            const s = scoreLayout(c)
+            if (
+              s < bestScore - 1e-9 ||
+              (Math.abs(s - bestScore) < 1e-9 && gridTieBreak(c, best))
+            ) {
+              best = c
+              bestScore = s
+            }
+          }
+          return best
+        }
+
+        function layoutFromSpec(spec, img, mfW, mfH) {
+          const nw = img.naturalWidth
+          const nh = img.naturalHeight
+          if (spec.sheet && typeof spec.sheet.cols === 'number') {
+            const cols = spec.sheet.cols
+            const rows =
+              typeof spec.sheet.rows === 'number'
+                ? spec.sheet.rows
+                : Math.ceil(spec.frames / cols)
+            if (
+              cols > 0 &&
+              rows > 0 &&
+              cols * rows === spec.frames &&
+              nw % cols === 0 &&
+              nh % rows === 0
+            ) {
+              return {
+                kind: 'grid',
+                cols,
+                rows,
+                fw: nw / cols,
+                fh: nh / rows,
+              }
+            }
+          }
+          return resolveSheetLayout(nw, nh, spec.frames, mfW, mfH)
+        }
+
+        function drawWithLayout(img, frameIndex, layout) {
+          ctx.imageSmoothingEnabled = true
+          ctx.imageSmoothingQuality = 'high'
+          if (!img || !img.complete || img.naturalWidth <= 0 || !layout) return
+          let sx
+          let sy
+          let sw
+          let sh
+          if (layout.kind === 'strip') {
+            sx = frameIndex * layout.fw
+            sy = 0
+            sw = Math.min(layout.fw, img.naturalWidth - sx)
+            sh = Math.min(layout.fh, img.naturalHeight)
+          } else {
+            const col = frameIndex % layout.cols
+            const row = Math.floor(frameIndex / layout.cols)
+            sx = col * layout.fw
+            sy = row * layout.fh
+            sw = Math.min(layout.fw, img.naturalWidth - sx)
+            sh = Math.min(layout.fh, img.naturalHeight - sy)
+          }
+          // Evita bleeding de bordes entre celdas del spritesheet.
+          // Usamos recorte entero para no reintroducir submuestreo lateral.
+          const requestedInset = Number(spec?.bleedInset)
+          const safeInset = Number.isFinite(requestedInset) ? requestedInset : 1
+          const inset = Math.max(
+            0,
+            Math.min(
+              Math.floor(safeInset),
+              Math.floor((sw - 1) / 2),
+              Math.floor((sh - 1) / 2),
+            ),
+          )
+          sx = Math.floor(sx + inset)
+          sy = Math.floor(sy + inset)
+          sw = Math.max(1, Math.floor(sw - inset * 2))
+          sh = Math.max(1, Math.floor(sh - inset * 2))
+          if (sw <= 0 || sh <= 0) return
+          const spec = getAnimSpec(currentAnim)
+          const scale = Math.max(0.1, Number(spec?.scale) || 1)
+          const offsetX = Number(spec?.offsetX) || 0
+          const offsetY = Number(spec?.offsetY) || 0
+          const dw = Math.round(canvas.width * scale)
+          const dh = Math.round(canvas.height * scale)
+          const dx = Math.round((canvas.width - dw) / 2 + offsetX)
+          const dy = Math.round((canvas.height - dh) / 2 + offsetY)
+          ctx.clearRect(0, 0, canvas.width, canvas.height)
+          ctx.drawImage(img, sx, sy, sw, sh, dx, dy, dw, dh)
+        }
+
+        function applyCanvasSize(px) {
+          const s = Math.max(32, Math.round(px || 128))
+          canvas.width = s
+          canvas.height = s
+          canvas.style.width = s + 'px'
+          canvas.style.height = s + 'px'
+          ctx.imageSmoothingEnabled = true
+          ctx.imageSmoothingQuality = 'high'
+        }
+
+        applyCanvasSize(128)
+
+        function stopTick() {
+          ticking = false
+          if (rafId != null) {
+            cancelAnimationFrame(rafId)
+            rafId = null
+          }
+        }
+
+        if (window.petAPI && typeof window.petAPI.onDesktopConfig === 'function') {
+          window.petAPI.onDesktopConfig((cfg) => {
+            if (cfg && typeof cfg.size === 'number') applyCanvasSize(cfg.size)
+          })
+        }
+
+        function loadImage(name, file, baseHref) {
+          return new Promise((resolve, reject) => {
+            const img = new Image()
+            img.decoding = 'async'
+            img.onload = () => {
+              images[name] = img
+              resolve(img)
+            }
+            img.onerror = reject
+            img.src = new URL(file, baseHref).href
+          })
+        }
+
+        function normalizedSpec(raw, fallback, forceLoop) {
+          const base = raw || fallback
+          if (!base) return null
+          return {
+            file: base.file,
+            frames: Math.max(1, Number(base.frames) || 1),
+            fps: Math.max(1, Number(base.fps) || 1),
+            loop: typeof base.loop === 'boolean' ? base.loop : !!forceLoop,
+            sheet: base.sheet || undefined,
+            scale: typeof base.scale === 'number' ? base.scale : 1,
+            offsetX: typeof base.offsetX === 'number' ? base.offsetX : 0,
+            offsetY: typeof base.offsetY === 'number' ? base.offsetY : 0,
+          }
+        }
+
+        function getAnimSpec(name) {
+          return specs[name] || null
+        }
+
+        function drawCurrentFrame() {
+          if (!currentAnim) return
+          const spec = getAnimSpec(currentAnim)
+          const img = images[currentAnim]
+          const layout = layouts[currentAnim]
+          if (!spec || !img || !layout) return
+          const frameIndex = Math.max(
+            0,
+            Math.min(spec.frames - 1, Math.floor(currentFrameFloat)),
+          )
+          drawWithLayout(img, frameIndex, layout)
+        }
+
+        function setAnim(name, restart = true) {
+          if (!getAnimSpec(name)) return
+          if (currentAnim !== name || restart) {
+            currentAnim = name
+            currentFrameFloat = 0
+          }
+          drawCurrentFrame()
+        }
+
+        function restartInactivityTimer() {
+          if (inactivityTimer) clearTimeout(inactivityTimer)
+          inactivityTimer = setTimeout(() => {
+            sleepRequested = true
+            if (currentAnim === 'sleeping' || currentAnim === 'lie_down') return
+            if (currentAnim === 'wake_up' || currentAnim === 'click') return
+            setAnim('lie_down', true)
+          }, INACTIVITY_MS)
+        }
+
+        function processAction() {
+          sleepRequested = false
+          restartInactivityTimer()
+
+          const spec = getAnimSpec(currentAnim)
+          const isNonLoop = !!spec && !spec.loop
+          const isRunningNonLoop =
+            isNonLoop && currentFrameFloat < Math.max(0, spec.frames - 1)
+
+          // Regla: no interrumpir ni reiniciar si ya corre una animación no-loop.
+          if (isRunningNonLoop) return
+
+          if (currentAnim === 'sleeping' || currentAnim === 'lie_down') {
+            if (currentAnim === 'sleeping') {
+              wakeThenClick = true
+              setAnim('wake_up', true)
+            }
+            return
+          }
+
+          if (currentAnim === 'wake_up') {
+            return
+          }
+
+          setAnim('click', true)
+        }
+
+        const MAX_DT = 64
+
+        function tick(ts) {
+          if (!ticking) return
+          rafId = requestAnimationFrame(tick)
+          if (!manifest || !currentAnim) return
+
+          if (!lastTs) lastTs = ts
+          let dt = ts - lastTs
+          if (dt > 250) dt = 16
+          dt = Math.min(dt, MAX_DT)
+          lastTs = ts
+
+          const spec = getAnimSpec(currentAnim)
+          if (!spec) return
+
+          const frameMs = 1000 / spec.fps
+          currentFrameFloat += dt / frameMs
+
+          if (spec.loop) {
+            currentFrameFloat = currentFrameFloat % spec.frames
+            drawCurrentFrame()
+            return
+          }
+
+          if (currentFrameFloat >= spec.frames) {
+            currentFrameFloat = spec.frames - 1
+            drawCurrentFrame()
+            if (currentAnim === 'wake_up') {
+              if (wakeThenClick) {
+                wakeThenClick = false
+                setAnim('click', true)
+              }
+              return
+            }
+            if (currentAnim === 'click') {
+              if (sleepRequested) {
+                setAnim('lie_down', true)
+              }
+              return
+            }
+            if (currentAnim === 'lie_down') {
+              setAnim('sleeping', true)
+              return
+            }
+          } else {
+            drawCurrentFrame()
+          }
+        }
+
+        function startTick() {
+          stopTick()
+          ticking = true
+          lastTs = 0
+          rafId = requestAnimationFrame(tick)
+        }
+
+        async function bootFromUrls(urls) {
+          if (!urls || !urls.manifestUrl || !urls.petBase) return
+
+          stopTick()
+          manifest = null
+          for (const k of Object.keys(images)) delete images[k]
+          ctx.clearRect(0, 0, canvas.width, canvas.height)
+
+          const res = await fetch(urls.manifestUrl)
+          if (!res.ok) throw new Error('manifest ' + res.status)
+          manifest = await res.json()
+          const anim = manifest.animations || {}
+          specs.sleeping = normalizedSpec(anim.sleeping, anim.idle, true)
+          specs.wake_up = normalizedSpec(anim.wake_up, anim.click, false)
+          specs.click = normalizedSpec(anim.click, anim.wake_up, false)
+          specs.lie_down = normalizedSpec(anim.lie_down, anim.click, false)
+
+          const mfW = manifest.frameWidth || 64
+          const mfH = manifest.frameHeight || 64
+          const names = ['sleeping', 'wake_up', 'click', 'lie_down']
+          for (const name of names) {
+            const spec = specs[name]
+            if (!spec || !spec.file) continue
+            try {
+              const img = await loadImage(name, spec.file, urls.petBase)
+              images[name] = img
+              layouts[name] = layoutFromSpec(spec, img, mfW, mfH)
+            } catch (_e) {
+              // Si falta una hoja en una mascota, se mantiene el fallback existente.
+            }
+          }
+
+          if (!images.click && images.wake_up) {
+            images.click = images.wake_up
+            layouts.click = layouts.wake_up
+          }
+          if (!images.wake_up && images.click) {
+            images.wake_up = images.click
+            layouts.wake_up = layouts.click
+          }
+          if (!images.lie_down && images.click) {
+            images.lie_down = images.click
+            layouts.lie_down = layouts.click
+          }
+          if (!images.sleeping && images.click) {
+            images.sleeping = images.click
+            layouts.sleeping = layouts.click
+            specs.sleeping = {
+              ...(specs.sleeping || specs.click),
+              loop: true,
+            }
+          }
+
+          wakeThenClick = false
+          sleepRequested = false
+          currentAnim = 'sleeping'
+          currentFrameFloat = 0
+          restartInactivityTimer()
+          startTick()
+        }
+
+        if (window.petAPI && typeof window.petAPI.onPetAction === 'function') {
+          window.petAPI.onPetAction(() => processAction())
+        }
+
+        if (window.petAPI && typeof window.petAPI.onPetReload === 'function') {
+          window.petAPI.onPetReload((payload) => {
+            bootFromUrls(payload).catch((err) => console.error('[pet:reload]', err))
+          })
+        }
+
+        async function init() {
+          try {
+            if (window.petAPI && typeof window.petAPI.getOverlayUrls === 'function') {
+              const urls = await window.petAPI.getOverlayUrls()
+              await bootFromUrls(urls)
+            } else {
+              const manifestUrl = new URL(
+                '../public/pets/gecko/manifest.json',
+                window.location.href,
+              ).href
+              const petBase = new URL('../public/pets/gecko/', window.location.href).href
+              await bootFromUrls({ manifestUrl, petBase })
+            }
+          } catch (err) {
+            console.error(err)
+          }
+        }
+
+        window.addEventListener('beforeunload', () => {
+          if (inactivityTimer) clearTimeout(inactivityTimer)
+          stopTick()
+        })
+
+        init()
+      })()
+    </script>
+  </body>
+</html>

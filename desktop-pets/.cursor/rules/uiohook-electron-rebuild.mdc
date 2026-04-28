@@ -1,0 +1,18 @@
+---
+description: uiohook-napi falla al compilar — usar electron-rebuild y toolchain nativo
+---
+
+# uiohook-napi / compilación nativa
+
+Si el usuario indica que **uiohook-napi falla al compilar** (node-gyp, Visual Studio, addon `.node` no encontrado) o dice literalmente:
+
+> uiohook-napi falla al compilar, arréglalo con electron-rebuild.
+
+Entonces:
+
+1. Asegurar que existe el script `rebuild:natives` en `package.json` y la devDependency `@electron/rebuild`.
+2. Proponer o ejecutar en la raíz del proyecto `desktop-pets`: `npm run rebuild:natives` (equivalente a `electron-rebuild -f -w uiohook-napi`).
+3. Recordar prerrequisitos: **Windows** = Visual Studio Build Tools con C++; **macOS** = Xcode CLI tools.
+4. Si el fallo es en **electron-builder**, revisar `npmRebuild` en `electron-builder.config.js` (con toolchain instalado puede activarse el rebuild automático en lugar de omitirlo).
+
+No inicializar uiohook en el renderer; solo en el proceso principal (`electron/main.js`).

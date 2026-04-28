@@ -1,0 +1,37 @@
+{
+  "id": "capibara",
+  "name": "Capibara",
+  "frameWidth": 64,
+  "frameHeight": 64,
+  "animations": {
+    "sleeping": {
+      "file": "sleeping.png",
+      "frames": 36,
+      "fps": 4,
+      "loop": true,
+      "sheet": { "cols": 6, "rows": 6 }
+    },
+    "wake_up": {
+      "file": "wake_up.png",
+      "frames": 36,
+      "fps": 12,
+      "loop": false,
+      "sheet": { "cols": 6, "rows": 6 }
+    },
+    "click": {
+      "file": "click.png",
+      "frames": 36,
+      "fps": 12,
+      "loop": false,
+      "sheet": { "cols": 6, "rows": 6 }
+    },
+    "lie_down": {
+      "file": "lie_down.png",
+      "frames": 36,
+      "fps": 12,
+      "loop": false,
+      "sheet": { "cols": 6, "rows": 6 }
+    }
+  },
+  "skins": [{ "id": "default", "name": "Default", "cost": 0 }]
+}
